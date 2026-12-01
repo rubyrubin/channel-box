@@ -92,6 +92,10 @@ textarea { min-height: 110px; font: 0.85rem ui-monospace, SFMono-Regular, Menlo,
 /* Before the first play, leave the middle of the video tappable (phones only start
    playback from a tap on the player itself) and cover only the YouTube links at top and bottom. */
 .stage.unstarted .shield { inset: 0 0 auto 0; height: 24%; }
+/* While unlocked (to tap YouTube's Skip ad button) the covers step aside for a few seconds. */
+.stage.unlocked .shield, .stage.unlocked .shield-b { display: none; }
+.stage.unlocked { box-shadow: 0 0 0 3px var(--accent); }
+#skipBtn { font-size: 0.85rem; }
 .stage .shield-b { position: absolute; left: 0; right: 0; bottom: 0; height: 24%; z-index: 2; display: none; }
 .stage.unstarted .shield-b { display: block; }
 .tap-hint { position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%); z-index: 3; background: rgba(0,0,0,.75); color: #fff; padding: 8px 14px; border-radius: 999px; font-weight: 600; font-size: .9rem; white-space: nowrap; pointer-events: none; }
@@ -173,6 +177,7 @@ details summary { cursor: pointer; font-weight: 600; }
         <span class="time" id="tDur">0:00</span>
       </div>
       <button id="muteBtn" type="button" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
+      <button id="skipBtn" type="button" title="Lets you tap YouTube's Skip button for 10 seconds">Skip ad</button>
       <button id="fsBtn" type="button" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
     </div>
     <h2>Videos</h2>
@@ -510,6 +515,26 @@ details summary { cursor: pointer; font-weight: 600; }
     seeking = false;
     if (player && player.getDuration) player.seekTo((e.target.value / 1000) * player.getDuration(), true);
   });
+  // Skip ad: uncover the player briefly so the child can tap YouTube's own Skip button.
+  let unlockTimer = null, unlockTick = null;
+  function relock() {
+    clearTimeout(unlockTimer); clearInterval(unlockTick);
+    $("stage").classList.remove("unlocked");
+    $("skipBtn").textContent = "Skip ad";
+    $("tapHint").hidden = true;
+    $("tapHint").textContent = "Tap the video to start";
+  }
+  $("skipBtn").onclick = () => {
+    if ($("stage").classList.contains("unlocked")) { relock(); return; }
+    let left = 10;
+    $("stage").classList.add("unlocked");
+    $("tapHint").textContent = "Tap Skip on the video";
+    $("tapHint").hidden = false;
+    $("skipBtn").textContent = `Lock (${left})`;
+    unlockTick = setInterval(() => { left--; $("skipBtn").textContent = `Lock (${left})`; }, 1000);
+    unlockTimer = setTimeout(relock, 10000);
+  };
+
   $("fsBtn").onclick = () => {
     const st = $("stage");
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -517,6 +542,7 @@ details summary { cursor: pointer; font-weight: 600; }
     else if (st.webkitRequestFullscreen) st.webkitRequestFullscreen();
   };
   $("backBtn").onclick = () => {
+    relock();
     if (player) { try { player.stopVideo(); } catch {} }
     clearInterval(ticker);
     renderHome(); show("home");
