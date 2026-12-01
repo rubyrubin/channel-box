@@ -121,6 +121,13 @@ textarea { min-height: 110px; font: 0.85rem ui-monospace, SFMono-Regular, Menlo,
 .list code { font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
 .list .avatar { width: 36px; height: 36px; font-size: 1rem; flex: none; }
 .msg { font-size: 0.88rem; min-height: 1.3em; }
+.avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.results { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.results li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.results .meta { flex: 1; min-width: 0; }
+.results .desc { font-size: 0.8rem; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.results .avatar { width: 44px; height: 44px; font-size: 1.1rem; flex: none; }
+.results button:disabled { opacity: .6; cursor: default; }
 .msg.err { color: var(--danger); }
 .pin-box { max-width: 360px; }
 details summary { cursor: pointer; font-weight: 600; }
@@ -194,13 +201,14 @@ details summary { cursor: pointer; font-weight: 600; }
     </div>
     <div class="panel">
       <h2>Add a channel</h2>
-      <p class="muted small">Paste a channel ID (starts with <code>UC</code>) or a link like <code>youtube.com/channel/UC…</code>. To find it on YouTube: open the channel, tap the description, then <b>Share channel → Copy channel ID</b>.</p>
+      <p class="muted small">Search by name, or paste an <code>@handle</code>, a channel link, or a channel ID (starts with <code>UC</code>).</p>
       <form id="addForm" class="row">
-        <input type="text" id="addId" placeholder="UCsXVk37bltHxD1rDPwtNM8Q" aria-label="Channel ID or link">
-        <input type="text" id="addName" placeholder="Name (optional)" aria-label="Channel name">
-        <button class="primary" type="submit">Add</button>
+        <input type="text" id="addId" placeholder="Search, @handle or link" aria-label="Search, @handle, link or channel ID" autocomplete="off">
+        <button class="primary" type="submit">Find</button>
       </form>
       <div class="msg" id="addMsg"></div>
+      <ul class="results" id="results"></ul>
+      <h2 style="margin-top:8px">Allowed now</h2>
       <ul class="list" id="chanList"></ul>
     </div>
     <div class="panel">
@@ -210,6 +218,18 @@ details summary { cursor: pointer; font-weight: 600; }
         <textarea id="exportBox" aria-label="Channel list as text"></textarea>
         <div class="row"><button id="copyBtn" type="button">Copy</button><button id="importBtn" type="button">Import</button></div>
         <div class="msg" id="ioMsg"></div>
+      </details>
+    </div>
+    <div class="panel">
+      <details id="keyDetails">
+        <summary>YouTube API key (for search and @handles)</summary>
+        <p class="muted small">Search and @handles use YouTube's official API, which needs a free key from Google. Without one you can still add channels by channel ID or <code>youtube.com/channel/UC…</code> link.</p>
+        <p class="muted small" id="keyStatus"></p>
+        <form id="keyForm" class="row">
+          <input type="text" id="keyInput" placeholder="AIza…" aria-label="YouTube API key" autocomplete="off">
+          <button type="submit">Save key</button>
+        </form>
+        <div class="msg" id="keyMsg"></div>
       </details>
     </div>
     <div class="panel">
@@ -240,6 +260,9 @@ details summary { cursor: pointer; font-weight: 600; }
   const titleCache = store.get("cb.titles", {});
   const saveChannels = () => store.set("cb.channels", channels);
   const ID_RE = /(UC[A-Za-z0-9_-]{22})/;
+  // A browser key restricted to this site's address can live here so everyone using the link gets search.
+  const BUILT_IN_KEY = "";
+  const apiKey = () => store.get("cb.apikey", "") || BUILT_IN_KEY;
 
   const $ = (id) => document.getElementById(id);
   const views = ["home", "playerView", "pinView", "settingsView"];
@@ -251,6 +274,12 @@ details summary { cursor: pointer; font-weight: 600; }
     d.className = "avatar";
     d.style.background = `hsl(${hue(ch.id)} 55% 45%)`;
     d.textContent = (ch.name || "?").trim().charAt(0).toUpperCase();
+    if (ch.thumb && /^https:\/\/[a-z0-9.-]+\.(ggpht|googleusercontent|ytimg)\.com\//.test(ch.thumb)) {
+      const img = document.createElement("img");
+      img.src = ch.thumb; img.alt = ""; img.referrerPolicy = "no-referrer";
+      img.onerror = () => { d.textContent = (ch.name || "?").trim().charAt(0).toUpperCase(); };
+      d.replaceChildren(img);
+    }
     return d;
   };
 
@@ -527,7 +556,7 @@ details summary { cursor: pointer; font-weight: 600; }
   });
 
   // ---------- settings ----------
-  function openSettings() { renderList(); $("addMsg").textContent = ""; $("ioMsg").textContent = ""; $("cpMsg").textContent = ""; show("settingsView"); }
+  function openSettings() { renderList(); renderKeyStatus(); $("results").replaceChildren(); $("addId").value = ""; $("addMsg").textContent = ""; $("ioMsg").textContent = ""; $("cpMsg").textContent = ""; show("settingsView"); }
   function renderList() {
     const ul = $("chanList");
     ul.replaceChildren();
@@ -545,17 +574,110 @@ details summary { cursor: pointer; font-weight: 600; }
     if (!channels.length) { const li = document.createElement("li"); li.className = "muted"; li.textContent = "No channels yet."; ul.append(li); }
     $("exportBox").value = JSON.stringify(channels, null, 1);
   }
-  $("addForm").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const m = $("addId").value.match(ID_RE);
-    const msg = $("addMsg"); msg.className = "msg";
-    if (!m) { msg.className = "msg err"; msg.textContent = "That isn't a channel ID. It should start with UC and be 24 characters long. @handles can't be used here."; return; }
-    if (channels.some((c) => c.id === m[1])) { msg.className = "msg err"; msg.textContent = "That channel is already allowed."; return; }
-    channels.push({ id: m[1], name: $("addName").value.trim() || "Channel" });
+  // ---------- adding channels ----------
+  async function yt(path, params) {
+    const u = new URL("https://www.googleapis.com/youtube/v3/" + path);
+    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+    u.searchParams.set("key", apiKey());
+    const r = await fetch(u);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const reason = j.error && j.error.errors && j.error.errors[0] && j.error.errors[0].reason;
+      const e = new Error((j.error && j.error.message) || "HTTP " + r.status); e.reason = reason; e.status = r.status; throw e;
+    }
+    return j;
+  }
+  const bestThumb = (sn) => { const t = (sn && sn.thumbnails) || {}; return (t.medium || t.default || t.high || {}).url || ""; };
+  const setMsg = (text, err) => { const m = $("addMsg"); m.className = err ? "msg err" : "msg"; m.textContent = text; };
+  function apiErrorText(e) {
+    if (e.reason === "quotaExceeded") return "YouTube's daily search limit for this key is used up. Try again tomorrow, or paste a channel ID instead.";
+    if (e.status === 400 || e.status === 403) return "YouTube rejected the API key. Check it under \"YouTube API key\" below. If the key is limited to certain websites, make sure this site's address is on its list.";
+    return "Couldn't reach YouTube. Check the internet connection and try again.";
+  }
+  function addChannel(ch) {
+    if (channels.some((c) => c.id === ch.id)) { setMsg(`${ch.name} is already allowed.`, true); return false; }
+    channels.push({ id: ch.id, name: (ch.name || "Channel").slice(0, 80), ...(ch.thumb ? { thumb: ch.thumb } : {}) });
     saveChannels(); renderList();
-    $("addId").value = ""; $("addName").value = "";
-    msg.textContent = "Added. If you left the name blank, it fills in the first time the channel plays.";
+    setMsg(`Added ${ch.name || "the channel"}.`);
+    return true;
+  }
+  function showResults(items) {
+    const ul = $("results"); ul.replaceChildren();
+    for (const ch of items) {
+      const li = document.createElement("li");
+      const meta = document.createElement("div"); meta.className = "meta";
+      const nm = document.createElement("div"); nm.textContent = ch.name; nm.style.fontWeight = 600;
+      meta.append(nm);
+      if (ch.desc) { const d = document.createElement("div"); d.className = "desc"; d.textContent = ch.desc; meta.append(d); }
+      const b = document.createElement("button"); b.type = "button";
+      const already = channels.some((c) => c.id === ch.id);
+      b.textContent = already ? "Added" : "Add"; b.disabled = already;
+      if (!already) b.className = "primary";
+      b.onclick = () => { if (addChannel(ch)) { b.textContent = "Added"; b.disabled = true; b.className = ""; } };
+      li.append(avatar(ch), meta, b);
+      ul.append(li);
+    }
+  }
+  $("addForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const raw = $("addId").value.trim();
+    $("results").replaceChildren();
+    if (!raw) { setMsg("Type a channel name, an @handle, or paste a link.", true); return; }
+    const idMatch = raw.match(ID_RE);
+    const handleMatch = raw.match(/(?:youtube\.com\/)?@([A-Za-z0-9._-]{3,30})/);
+    const btn = e.submitter || $("addForm").querySelector("button");
+    // A channel ID works without a key.
+    if (idMatch && !apiKey()) {
+      if (addChannel({ id: idMatch[1], name: "Channel" })) { setMsg("Added. Its name fills in the first time it plays."); $("addId").value = ""; }
+      return;
+    }
+    if (!apiKey()) {
+      setMsg("Search and @handles need a YouTube API key. Add one under \"YouTube API key\" below, or paste a channel ID instead.", true);
+      $("keyDetails").open = true;
+      return;
+    }
+    btn.disabled = true; setMsg(idMatch || handleMatch ? "Looking up the channel…" : "Searching…");
+    try {
+      let items = [];
+      if (idMatch || handleMatch) {
+        const j = await yt("channels", idMatch ? { part: "snippet", id: idMatch[1] } : { part: "snippet", forHandle: "@" + handleMatch[1] });
+        items = (j.items || []).map((it) => ({ id: it.id, name: it.snippet.title, thumb: bestThumb(it.snippet), desc: it.snippet.customUrl || "" }));
+        if (!items.length) { setMsg(idMatch ? "No channel has that ID." : `No channel has the handle @${handleMatch[1]}. Check the spelling, or search by name instead.`, true); return; }
+      } else {
+        const j = await yt("search", { part: "snippet", type: "channel", maxResults: "8", safeSearch: "strict", q: raw });
+        items = (j.items || []).map((it) => ({ id: it.snippet.channelId || (it.id && it.id.channelId), name: it.snippet.channelTitle || it.snippet.title, thumb: bestThumb(it.snippet), desc: it.snippet.description || "" })).filter((c) => c.id);
+        if (!items.length) { setMsg(`No channels found for "${raw}".`, true); return; }
+      }
+      setMsg(items.length === 1 ? "Tap Add to allow this channel." : `Found ${items.length} channels. Tap Add on the right one.`);
+      showResults(items);
+    } catch (err) {
+      setMsg(apiErrorText(err), true);
+    } finally { btn.disabled = false; }
   });
+
+  // ---------- API key ----------
+  function renderKeyStatus() {
+    const own = store.get("cb.apikey", "");
+    $("keyStatus").textContent = own ? "A key is saved on this device." : BUILT_IN_KEY ? "This site has a built-in key, so search already works. You can add your own to replace it." : "No key yet.";
+  }
+  $("keyForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = $("keyInput").value.trim();
+    const m = $("keyMsg"); m.className = "msg";
+    if (!v) { store.set("cb.apikey", ""); renderKeyStatus(); m.textContent = "Key removed from this device."; return; }
+    if (!/^AIza[0-9A-Za-z_-]{35}$/.test(v)) { m.className = "msg err"; m.textContent = "That doesn't look like a Google API key. It starts with AIza and is 39 characters long."; return; }
+    m.textContent = "Checking the key…";
+    const prev = store.get("cb.apikey", "");
+    store.set("cb.apikey", v);
+    try {
+      await yt("channels", { part: "id", forHandle: "@YouTube" });
+      $("keyInput").value = ""; renderKeyStatus(); m.textContent = "Key saved. Search and @handles now work.";
+    } catch (err) {
+      store.set("cb.apikey", prev);
+      m.className = "msg err"; m.textContent = apiErrorText(err);
+    }
+  });
+
   $("copyBtn").onclick = () => {
     const t = $("exportBox");
     navigator.clipboard?.writeText(t.value).then(() => ($("ioMsg").textContent = "Copied."), () => { t.select(); $("ioMsg").textContent = "Text selected. Copy it with your device's copy command."; });
@@ -564,7 +686,7 @@ details summary { cursor: pointer; font-weight: 600; }
     const out = $("ioMsg"); out.className = "msg";
     try {
       const arr = JSON.parse($("exportBox").value);
-      const clean = arr.filter((c) => c && ID_RE.test(c.id)).map((c) => ({ id: c.id.match(ID_RE)[1], name: String(c.name || "Channel").slice(0, 80) }));
+      const clean = arr.filter((c) => c && ID_RE.test(c.id)).map((c) => ({ id: c.id.match(ID_RE)[1], name: String(c.name || "Channel").slice(0, 80), ...(typeof c.thumb === "string" ? { thumb: c.thumb } : {}) }));
       if (!clean.length) throw 0;
       channels = clean; saveChannels(); renderList(); out.textContent = `Imported ${clean.length} channels.`;
     } catch { out.className = "msg err"; out.textContent = "Couldn't read that text. Paste the full list copied from another device."; }
