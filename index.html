@@ -819,7 +819,7 @@ details summary { cursor: pointer; font-weight: 600; }
 
   // ---------- app updates ----------
   // APP_VERSION must match version.json; both change together on every release.
-  const APP_VERSION = "2026-12-01.3";
+  const APP_VERSION = "2026-12-01.4";
   $("verText").textContent = APP_VERSION;
   let latest = null;
   async function checkForUpdate() {
@@ -853,7 +853,14 @@ details summary { cursor: pointer; font-weight: 600; }
   // ---------- accounts (Firebase) ----------
   // Paste the Firebase web app settings here to turn on sign-in. While this is null the app
   // works without accounts and keeps everything on the device, as before.
-  const FIREBASE_CONFIG = null;
+  const FIREBASE_CONFIG = {
+    apiKey: "AIzaSyAbM02pDu9LHvXOPlfAdJYmuMQ7EfrKSGk",
+    authDomain: "channel-box.firebaseapp.com",
+    projectId: "channel-box",
+    storageBucket: "channel-box.firebasestorage.app",
+    messagingSenderId: "806198560242",
+    appId: "1:806198560242:web:58058f142138efbc90176b"
+  };
   const FB_VERSION = "10.12.2";
   const SYNCED = ["cb.channels", "cb.pin", "cb.cc", "cb.rate", "cb.apikey"];
   let fbUser = null, fbDb = null, isAdmin = false, syncTimer = null, peopleUnsub = null, meUnsub = null;
