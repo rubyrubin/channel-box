@@ -126,6 +126,8 @@ textarea { min-height: 110px; font: 0.85rem ui-monospace, SFMono-Regular, Menlo,
 .list code { font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
 .list .avatar { width: 36px; height: 36px; font-size: 1rem; flex: none; }
 .msg { font-size: 0.88rem; min-height: 1.3em; }
+.update-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.update-bar button { background: var(--accent-fg); color: var(--accent); border-color: var(--accent-fg); }
 .avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
 .results { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .results li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
@@ -141,6 +143,10 @@ details summary { cursor: pointer; font-weight: 600; }
 </head>
 <body>
 <div class="wrap">
+  <div class="update-bar" id="updateBar" role="status" hidden>
+    <span>A new version of Channel Box is ready.</span>
+    <button id="updateNow" type="button">Refresh</button>
+  </div>
   <header>
     <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Channel Box</div>
     <button id="settingsBtn" type="button">Parent settings</button>
@@ -239,6 +245,12 @@ details summary { cursor: pointer; font-weight: 600; }
         </form>
         <div class="msg" id="keyMsg"></div>
       </details>
+    </div>
+    <div class="panel">
+      <h2>App updates</h2>
+      <p class="muted small">Version <span id="verText"></span>. <span id="verStatus"></span></p>
+      <div class="row"><button id="hardRefresh" type="button">Clear cache and refresh</button></div>
+      <p class="muted small">Your PIN, channels and settings are kept.</p>
     </div>
     <div class="panel">
       <h2>PIN</h2>
@@ -767,6 +779,39 @@ details summary { cursor: pointer; font-weight: 600; }
   $("doneBtn").onclick = () => { renderHome(); show("home"); };
 
   if (location.protocol === "file:" || location.origin === "null") $("fileNotice").hidden = false;
+
+  // ---------- app updates ----------
+  // APP_VERSION must match version.json; both change together on every release.
+  const APP_VERSION = "2026-12-01.1";
+  $("verText").textContent = APP_VERSION;
+  let latest = null;
+  async function checkForUpdate() {
+    if (location.protocol === "file:") return;
+    try {
+      const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+      if (!r.ok) return;
+      const j = await r.json();
+      if (j && j.version) {
+        latest = j.version;
+        const newer = latest !== APP_VERSION;
+        $("updateBar").hidden = !newer;
+        $("verStatus").textContent = newer ? `Version ${latest} is available.` : "This is the latest version.";
+      }
+    } catch {}
+  }
+  async function hardRefresh() {
+    try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch {}
+    try { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch {}
+    // A new query string makes the browser and GitHub's servers fetch the page fresh.
+    const u = new URL(location.href);
+    u.searchParams.set("v", latest || Date.now());
+    location.replace(u.toString());
+  }
+  $("updateNow").onclick = hardRefresh;
+  $("hardRefresh").onclick = hardRefresh;
+  checkForUpdate();
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkForUpdate(); });
+  setInterval(checkForUpdate, 10 * 60 * 1000);
   renderHome();
   show("home");
 })();
