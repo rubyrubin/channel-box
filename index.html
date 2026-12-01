@@ -126,6 +126,19 @@ textarea { min-height: 110px; font: 0.85rem ui-monospace, SFMono-Regular, Menlo,
 .list code { font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
 .list .avatar { width: 36px; height: 36px; font-size: 1rem; flex: none; }
 .msg { font-size: 0.88rem; min-height: 1.3em; }
+.auth-box { max-width: 440px; margin: 8vh auto 0; text-align: center; }
+.auth-box .panel { justify-items: center; }
+.gbtn { display: inline-flex; align-items: center; gap: 10px; padding: 12px 18px; font-size: 1rem; }
+.gbtn svg { width: 20px; height: 20px; }
+.people { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.people li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; flex-wrap: wrap; }
+.people .meta { flex: 1 1 160px; min-width: 0; }
+.people .meta div:last-child { font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
+.people .acts { display: flex; gap: 6px; }
+.pill { display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
+.pill.pending { border-color: var(--accent); color: var(--accent); }
+.who { display: flex; align-items: center; gap: 10px; }
+.who img { width: 36px; height: 36px; border-radius: 50%; }
 .update-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; background: var(--accent); color: var(--accent-fg); font-weight: 600; }
 .update-bar button { background: var(--accent-fg); color: var(--accent); border-color: var(--accent-fg); }
 .avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
@@ -207,6 +220,19 @@ details summary { cursor: pointer; font-weight: 600; }
     </div>
   </main>
 
+  <!-- SIGN IN / WAITING -->
+  <main id="authView" class="wrap" hidden>
+    <div class="auth-box">
+      <div class="panel">
+        <h1 id="authTitle">Sign in to Channel Box</h1>
+        <p class="muted" id="authText">Sign in with your Google account. New accounts need to be approved before they can watch.</p>
+        <button id="signInBtn" class="gbtn" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Sign in with Google</button>
+        <button id="authSignOut" type="button" hidden>Sign out</button>
+        <div class="msg err" id="authMsg"></div>
+      </div>
+    </div>
+  </main>
+
   <!-- SETTINGS -->
   <main id="settingsView" class="wrap" hidden>
     <div class="row" style="justify-content:space-between">
@@ -245,6 +271,18 @@ details summary { cursor: pointer; font-weight: 600; }
         </form>
         <div class="msg" id="keyMsg"></div>
       </details>
+    </div>
+    <div class="panel" id="accountPanel" hidden>
+      <h2>Account</h2>
+      <div class="who"><img id="whoPhoto" alt="" referrerpolicy="no-referrer" hidden><div><div id="whoName" style="font-weight:600"></div><div class="muted small" id="whoEmail"></div></div></div>
+      <p class="muted small">Your channels, PIN and settings are saved to this account, so they follow you to any device you sign in on.</p>
+      <div class="row"><button id="signOutBtn" type="button">Sign out</button></div>
+    </div>
+    <div class="panel" id="peoplePanel" hidden>
+      <h2>People</h2>
+      <p class="muted small">New sign-ins wait here until you approve them.</p>
+      <ul class="people" id="peopleList"></ul>
+      <div class="msg" id="peopleMsg"></div>
     </div>
     <div class="panel">
       <h2>App updates</h2>
@@ -285,7 +323,7 @@ details summary { cursor: pointer; font-weight: 600; }
   const apiKey = () => store.get("cb.apikey", "") || BUILT_IN_KEY;
 
   const $ = (id) => document.getElementById(id);
-  const views = ["home", "playerView", "pinView", "settingsView"];
+  const views = ["home", "playerView", "pinView", "settingsView", "authView"];
   const show = (v) => views.forEach((x) => ($(x).hidden = x !== v));
 
   const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
@@ -633,7 +671,7 @@ details summary { cursor: pointer; font-weight: 600; }
   });
 
   // ---------- settings ----------
-  function openSettings() { renderList(); renderKeyStatus(); $("results").replaceChildren(); $("addId").value = ""; $("addMsg").textContent = ""; $("ioMsg").textContent = ""; $("cpMsg").textContent = ""; show("settingsView"); }
+  function openSettings() { if (window.cbRenderAccount) window.cbRenderAccount(); renderList(); renderKeyStatus(); $("results").replaceChildren(); $("addId").value = ""; $("addMsg").textContent = ""; $("ioMsg").textContent = ""; $("cpMsg").textContent = ""; show("settingsView"); }
   function renderList() {
     const ul = $("chanList");
     ul.replaceChildren();
@@ -781,7 +819,7 @@ details summary { cursor: pointer; font-weight: 600; }
 
   // ---------- app updates ----------
   // APP_VERSION must match version.json; both change together on every release.
-  const APP_VERSION = "2026-12-01.2";
+  const APP_VERSION = "2026-12-01.3";
   $("verText").textContent = APP_VERSION;
   let latest = null;
   async function checkForUpdate() {
@@ -811,8 +849,172 @@ details summary { cursor: pointer; font-weight: 600; }
   checkForUpdate();
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkForUpdate(); });
   setInterval(checkForUpdate, 10 * 60 * 1000);
-  renderHome();
-  show("home");
+
+  // ---------- accounts (Firebase) ----------
+  // Paste the Firebase web app settings here to turn on sign-in. While this is null the app
+  // works without accounts and keeps everything on the device, as before.
+  const FIREBASE_CONFIG = null;
+  const FB_VERSION = "10.12.2";
+  const SYNCED = ["cb.channels", "cb.pin", "cb.cc", "cb.rate", "cb.apikey"];
+  let fbUser = null, fbDb = null, isAdmin = false, syncTimer = null, peopleUnsub = null, meUnsub = null;
+
+  const loadScript = (src) => new Promise((res, rej) => {
+    const sc = document.createElement("script"); sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error(src)); document.head.append(sc);
+  });
+
+  // Every change to a synced setting is also saved to the account, shortly after.
+  const localSet = store.set.bind(store);
+  store.set = (k, v) => { localSet(k, v); if (fbUser && SYNCED.includes(k)) queueSync(); };
+  function queueSync() {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      if (!fbUser) return;
+      const data = {};
+      for (const k of SYNCED) { const v = store.get(k, null); data[k.slice(3)] = v === undefined ? null : v; }
+      data.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
+      fbDb.collection("settings").doc(fbUser.uid).set(data).catch(() => {});
+    }, 700);
+  }
+  function applyRemote(d) {
+    for (const k of SYNCED) { const v = d[k.slice(3)]; if (v !== undefined && v !== null) localSet(k, v); else { try { localStorage.removeItem(k); } catch {} } }
+    channels = store.get("cb.channels", null) || EXAMPLES;
+    ccOn = !!store.get("cb.cc", false); rate = store.get("cb.rate", 1);
+    renderSettings();
+  }
+
+  function authScreen(mode, extra) {
+    $("signInBtn").hidden = mode !== "signin";
+    $("authSignOut").hidden = mode === "signin";
+    $("settingsBtn").hidden = true;
+    const t = { signin: ["Sign in to Channel Box", "Sign in with your Google account. New accounts need to be approved before they can watch."],
+                waiting: ["Waiting for approval", "Your request has been sent. This page opens by itself as soon as you're approved."],
+                denied: ["Not approved", "This account hasn't been approved to use Channel Box."],
+                error: ["Something went wrong", extra || "Couldn't reach the sign-in service. Check the connection and reload the page."] }[mode];
+    $("authTitle").textContent = t[0]; $("authText").textContent = t[1];
+    show("authView");
+  }
+
+  async function signIn() {
+    $("authMsg").textContent = "";
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    try { await firebase.auth().signInWithPopup(provider); }
+    catch (e) {
+      if (e && (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment")) return firebase.auth().signInWithRedirect(provider);
+      if (e && e.code === "auth/popup-closed-by-user") return;
+      $("authMsg").textContent = e && e.code === "auth/unauthorized-domain" ? "This site's address isn't on Firebase's list of allowed domains yet." : "Sign-in didn't work. Try again.";
+    }
+  }
+  async function signOut() {
+    clearTimeout(syncTimer);
+    if (peopleUnsub) peopleUnsub(); if (meUnsub) meUnsub();
+    peopleUnsub = meUnsub = null;
+    for (const k of SYNCED) { try { localStorage.removeItem(k); } catch {} }
+    try { if (player) player.stopVideo(); } catch {}
+    await firebase.auth().signOut();
+  }
+  $("signInBtn").onclick = signIn;
+  $("authSignOut").onclick = signOut;
+  $("signOutBtn").onclick = signOut;
+
+  async function enterApp() {
+    // Load this account's saved settings, or save this device's current ones as its first copy.
+    const ref = fbDb.collection("settings").doc(fbUser.uid);
+    const snap = await ref.get();
+    if (snap.exists) applyRemote(snap.data()); else saveChannels();
+    $("settingsBtn").hidden = false;
+    renderHome(); show("home");
+  }
+
+  function renderAccount() {
+    $("accountPanel").hidden = !fbUser;
+    $("peoplePanel").hidden = !isAdmin;
+    if (!fbUser) return;
+    $("whoName").textContent = fbUser.displayName || "Signed in";
+    $("whoEmail").textContent = fbUser.email || "";
+    if (fbUser.photoURL) { $("whoPhoto").src = fbUser.photoURL; $("whoPhoto").hidden = false; }
+  }
+  window.cbRenderAccount = renderAccount;
+
+  function watchPeople() {
+    if (peopleUnsub) return;
+    peopleUnsub = fbDb.collection("users").onSnapshot((qs) => {
+      const rows = qs.docs.map((d) => ({ id: d.id, ...d.data() })).filter((u) => u.id !== fbUser.uid);
+      const order = { pending: 0, approved: 1, denied: 2 };
+      rows.sort((a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3) || String(a.name).localeCompare(String(b.name)));
+      const ul = $("peopleList"); ul.replaceChildren();
+      const pend = rows.filter((r) => r.status === "pending").length;
+      $("settingsBtn").textContent = pend ? `Parent settings (${pend})` : "Parent settings";
+      if (!rows.length) { const li = document.createElement("li"); li.className = "muted"; li.textContent = "No one else has signed in yet."; ul.append(li); return; }
+      for (const u of rows) {
+        const li = document.createElement("li");
+        const meta = document.createElement("div"); meta.className = "meta";
+        const nm = document.createElement("div"); nm.style.fontWeight = 600; nm.textContent = u.name || "Unnamed";
+        const pill = document.createElement("span"); pill.className = "pill" + (u.status === "pending" ? " pending" : "");
+        pill.textContent = u.status === "pending" ? "Waiting" : u.status === "approved" ? "Approved" : "Not approved";
+        nm.append(pill);
+        const em = document.createElement("div"); em.textContent = u.email || "";
+        meta.append(nm, em);
+        const acts = document.createElement("div"); acts.className = "acts";
+        const mk = (label, cls, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; if (cls) b.className = cls; b.onclick = fn; acts.append(b); };
+        const setStatus = (st) => fbDb.collection("users").doc(u.id).update({ status: st, decidedAt: firebase.firestore.FieldValue.serverTimestamp() })
+          .catch(() => { $("peopleMsg").className = "msg err"; $("peopleMsg").textContent = "Couldn't save that. Check the connection and try again."; });
+        if (u.status !== "approved") mk("Approve", "primary", () => setStatus("approved"));
+        if (u.status === "pending") mk("Deny", "", () => setStatus("denied"));
+        if (u.status === "approved") mk("Remove access", "danger", () => setStatus("denied"));
+        li.append(meta, acts); ul.append(li);
+      }
+    }, () => {});
+  }
+
+  async function onUser(user) {
+    fbUser = user; isAdmin = false;
+    if (meUnsub) { meUnsub(); meUnsub = null; }
+    if (peopleUnsub) { peopleUnsub(); peopleUnsub = null; }
+    if (!user) {
+      // Forget the previous person's settings on this device.
+      clearTimeout(syncTimer);
+      for (const k of SYNCED) { try { localStorage.removeItem(k); } catch {} }
+      channels = EXAMPLES.slice(); ccOn = false; rate = 1; renderSettings();
+      authScreen("signin"); return;
+    }
+    try {
+      const meRef = fbDb.collection("users").doc(user.uid);
+      let me = await meRef.get();
+      if (!me.exists) {
+        await meRef.set({ name: user.displayName || "", email: user.email || "", photo: user.photoURL || "", status: "pending", createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+      }
+      // Only the approver can list everyone; if that read is allowed, this is the approver.
+      try { await fbDb.collection("users").limit(1).get(); isAdmin = true; } catch { isAdmin = false; }
+      if (isAdmin) { watchPeople(); await enterApp(); return; }
+      let entered = false;
+      meUnsub = meRef.onSnapshot(async (d) => {
+        const st = d.exists ? d.data().status : "pending";
+        if (st === "approved" && !entered) { entered = true; await enterApp(); }
+        else if (st !== "approved") { entered = false; authScreen(st === "denied" ? "denied" : "waiting"); }
+      }, () => authScreen("error"));
+    } catch (e) {
+      authScreen("error", "Couldn't load your account. Reload the page to try again.");
+    }
+  }
+
+  async function boot() {
+    if (!FIREBASE_CONFIG) { renderHome(); show("home"); return; }
+    $("settingsBtn").hidden = true;
+    authScreen("signin"); $("signInBtn").disabled = true; $("authText").textContent = "Loading…";
+    try {
+      const base = `https://www.gstatic.com/firebasejs/${FB_VERSION}/`;
+      await loadScript(base + "firebase-app-compat.js");
+      await Promise.all([loadScript(base + "firebase-auth-compat.js"), loadScript(base + "firebase-firestore-compat.js")]);
+      firebase.initializeApp(FIREBASE_CONFIG);
+      fbDb = firebase.firestore();
+      $("signInBtn").disabled = false;
+      firebase.auth().onAuthStateChanged(onUser);
+    } catch {
+      authScreen("error");
+    }
+  }
+  boot();
 })();
 </script>
 </body>
