@@ -95,7 +95,8 @@ textarea { min-height: 110px; font: 0.85rem ui-monospace, SFMono-Regular, Menlo,
 /* While unlocked (to tap YouTube's Skip ad button) the covers step aside for a few seconds. */
 .stage.unlocked .shield, .stage.unlocked .shield-b { display: none; }
 .stage.unlocked { box-shadow: 0 0 0 3px var(--accent); }
-#skipBtn { font-size: 0.85rem; }
+#skipBtn, #ccBtn, #speedBtn { font-size: 0.85rem; }
+#ccBtn[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .stage .shield-b { position: absolute; left: 0; right: 0; bottom: 0; height: 24%; z-index: 2; display: none; }
 .stage.unstarted .shield-b { display: block; }
 .tap-hint { position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%); z-index: 3; background: rgba(0,0,0,.75); color: #fff; padding: 8px 14px; border-radius: 999px; font-weight: 600; font-size: .9rem; white-space: nowrap; pointer-events: none; }
@@ -177,6 +178,8 @@ details summary { cursor: pointer; font-weight: 600; }
         <span class="time" id="tDur">0:00</span>
       </div>
       <button id="muteBtn" type="button" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
+      <button id="ccBtn" type="button" aria-pressed="false" title="Captions">CC</button>
+      <button id="speedBtn" type="button" title="Playback speed">1×</button>
       <button id="skipBtn" type="button" title="Lets you tap YouTube's Skip button for 10 seconds">Skip ad</button>
       <button id="fsBtn" type="button" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
     </div>
@@ -351,10 +354,11 @@ details summary { cursor: pointer; font-weight: 600; }
         listType: "playlist",
         list: "UU" + ch.id.slice(2),   // the channel's uploads playlist
         controls: 0, disablekb: 1, fs: 0, rel: 0, iv_load_policy: 3,
-        playsinline: 1, modestbranding: 1, cc_load_policy: 0,
+        playsinline: 1, modestbranding: 1, cc_load_policy: ccOn ? 1 : 0,
+        cc_lang_pref: (navigator.language || "en").slice(0, 2), hl: (navigator.language || "en").slice(0, 2),
         origin: location.origin && location.origin !== "null" ? location.origin : undefined
       },
-      events: { onReady: () => { readyAt = Date.now(); onReady(); }, onStateChange, onError }
+      events: { onReady: () => { readyAt = Date.now(); onReady(); }, onStateChange, onError, onApiChange: () => applyCC() }
     });
     readyAt = 0;
     const mine = player;
@@ -397,6 +401,9 @@ details summary { cursor: pointer; font-weight: 600; }
     const i = player.getPlaylistIndex ? player.getPlaylistIndex() : -1;
     if (i >= 0 && i !== idx) { idx = i; markCurrent(); }
     if (e.data === YT.PlayerState.PLAYING) {
+      const vidNow = player.getVideoData && player.getVideoData().video_id;
+      if (vidNow !== appliedFor) { appliedFor = vidNow; applyCC(); }
+      if (player.getPlaybackRate && player.getPlaybackRate() !== rate) player.setPlaybackRate(rate);
       setStarted(true);
       clearTimeout(playCheck);
       $("tapHint").hidden = true;
@@ -515,6 +522,39 @@ details summary { cursor: pointer; font-weight: 600; }
     seeking = false;
     if (player && player.getDuration) player.seekTo((e.target.value / 1000) * player.getDuration(), true);
   });
+  // ---------- captions and speed (YouTube's own settings menu is hidden with its controls) ----------
+  let ccOn = !!store.get("cb.cc", false), rate = store.get("cb.rate", 1), appliedFor = null;
+  const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+  function applyCC() {
+    if (!player || !player.loadModule) return;
+    try {
+      if (ccOn) {
+        player.loadModule("captions");
+        const tracks = player.getOption("captions", "tracklist") || [];
+        const want = (navigator.language || "en").slice(0, 2);
+        const t = tracks.find((x) => (x.languageCode || "").startsWith(want)) || tracks.find((x) => (x.languageCode || "").startsWith("en")) || tracks[0];
+        if (t) player.setOption("captions", "track", { languageCode: t.languageCode });
+      } else {
+        player.unloadModule("captions");
+        player.unloadModule("cc");
+      }
+    } catch {}
+  }
+  function renderSettings() {
+    $("ccBtn").setAttribute("aria-pressed", String(ccOn));
+    $("ccBtn").setAttribute("aria-label", ccOn ? "Turn captions off" : "Turn captions on");
+    $("speedBtn").textContent = rate + "×";
+  }
+  $("ccBtn").onclick = () => { ccOn = !ccOn; store.set("cb.cc", ccOn); renderSettings(); applyCC(); };
+  $("speedBtn").onclick = () => {
+    const avail = (player && player.getAvailablePlaybackRates && player.getAvailablePlaybackRates()) || RATES;
+    const list = RATES.filter((r) => avail.includes(r));
+    rate = list[(list.indexOf(rate) + 1) % list.length] || 1;
+    store.set("cb.rate", rate); renderSettings();
+    if (player && player.setPlaybackRate) player.setPlaybackRate(rate);
+  };
+  renderSettings();
+
   // Skip ad: uncover the player briefly so the child can tap YouTube's own Skip button.
   let unlockTimer = null, unlockTick = null;
   function relock() {
