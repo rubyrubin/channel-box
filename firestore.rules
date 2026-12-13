@@ -14,10 +14,15 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == "approved");
     }
 
+    // TVs sign in anonymously; everyone else signs in with Google.
+    function isTv() {
+      return signedIn() && request.auth.token.firebase.sign_in_provider == "anonymous";
+    }
+
     // One record per person: who they are and whether they're approved.
     match /users/{uid} {
       allow read: if isApprover() || (signedIn() && request.auth.uid == uid);
-      allow create: if signedIn() && request.auth.uid == uid
+      allow create: if signedIn() && !isTv() && request.auth.uid == uid
         && request.resource.data.status == "pending"
         && request.resource.data.keys().hasOnly(["name", "email", "photo", "status", "createdAt"]);
       allow update, delete: if isApprover();
@@ -26,6 +31,30 @@ service cloud.firestore {
     // Each approved person's channels, PIN and settings; only they can read or change them.
     match /settings/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid && isApproved();
+      // A TV linked to this person may read, unless their access has been removed.
+      allow get: if isTv()
+        && get(/databases/$(database)/documents/tvs/$(request.auth.uid)).data.owner == uid
+        && get(/databases/$(database)/documents/users/$(uid)).data.status != "denied";
+    }
+
+    // Short-lived codes a TV shows so a parent can link it. They can't be listed.
+    match /pairs/{code} {
+      allow create: if isTv() && request.resource.data.tv == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly(["tv", "createdAt"]);
+      allow get, delete: if isApproved();
+    }
+
+    // Linked TVs, keyed by the TV's own sign-in.
+    match /tvs/{tv} {
+      allow get: if signedIn() && (request.auth.uid == tv || resource.data.owner == request.auth.uid);
+      allow list: if signedIn() && resource.data.owner == request.auth.uid;
+      allow create, update: if isApproved()
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.keys().hasOnly(["owner", "code", "linkedAt"])
+        && get(/databases/$(database)/documents/pairs/$(request.resource.data.code)).data.tv == tv
+        && request.time < get(/databases/$(database)/documents/pairs/$(request.resource.data.code)).data.createdAt + duration.value(10, "m");
+      allow delete: if signedIn() && resource.data.owner == request.auth.uid;
     }
   }
 }

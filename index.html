@@ -137,6 +137,7 @@ textarea { min-height: 110px; font: 0.85rem ui-monospace, SFMono-Regular, Menlo,
 .people .acts { display: flex; gap: 6px; }
 .pill { display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
 .pill.pending { border-color: var(--accent); color: var(--accent); }
+.tv-code { font: 700 2.8rem/1.1 var(--font-display); letter-spacing: .18em; font-variant-numeric: tabular-nums; }
 .who { display: flex; align-items: center; gap: 10px; }
 .who img { width: 36px; height: 36px; border-radius: 50%; }
 .update-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; background: var(--accent); color: var(--accent-fg); font-weight: 600; }
@@ -227,6 +228,9 @@ details summary { cursor: pointer; font-weight: 600; }
         <h1 id="authTitle">Sign in to Channel Box</h1>
         <p class="muted" id="authText">Sign in with your Google account. New accounts need to be approved before they can watch.</p>
         <button id="signInBtn" class="gbtn" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Sign in with Google</button>
+        <button id="codeBtn" type="button">On a TV? Get a code</button>
+        <div class="tv-code" id="tvCode" hidden></div>
+        <button id="newCodeBtn" type="button" hidden>Get a new code</button>
         <button id="authSignOut" type="button" hidden>Sign out</button>
         <div class="msg err" id="authMsg"></div>
       </div>
@@ -277,6 +281,16 @@ details summary { cursor: pointer; font-weight: 600; }
       <div class="who"><img id="whoPhoto" alt="" referrerpolicy="no-referrer" hidden><div><div id="whoName" style="font-weight:600"></div><div class="muted small" id="whoEmail"></div></div></div>
       <p class="muted small">Your channels, PIN and settings are saved to this account, so they follow you to any device you sign in on.</p>
       <div class="row"><button id="signOutBtn" type="button">Sign out</button></div>
+    </div>
+    <div class="panel" id="tvPanel" hidden>
+      <h2>TVs</h2>
+      <p class="muted small">On the TV, choose <strong>Get a code</strong>, then enter it here. The TV shows your channels without signing in to Google.</p>
+      <form id="tvForm" class="row">
+        <input type="text" id="tvInput" placeholder="Code on the TV" aria-label="Code on the TV" autocomplete="off" autocapitalize="characters" maxlength="7">
+        <button class="primary" type="submit">Link TV</button>
+      </form>
+      <div class="msg" id="tvMsg"></div>
+      <ul class="list" id="tvList"></ul>
     </div>
     <div class="panel" id="peoplePanel" hidden>
       <h2>People</h2>
@@ -819,7 +833,7 @@ details summary { cursor: pointer; font-weight: 600; }
 
   // ---------- app updates ----------
   // APP_VERSION must match version.json; both change together on every release.
-  const APP_VERSION = "2026-12-01.4";
+  const APP_VERSION = "2026-12-13.1";
   $("verText").textContent = APP_VERSION;
   let latest = null;
   async function checkForUpdate() {
@@ -890,12 +904,16 @@ details summary { cursor: pointer; font-weight: 600; }
   }
 
   function authScreen(mode, extra) {
-    $("signInBtn").hidden = mode !== "signin";
+    $("signInBtn").hidden = $("codeBtn").hidden = mode !== "signin";
     $("authSignOut").hidden = mode === "signin";
+    $("authSignOut").textContent = mode === "code" ? "Cancel" : "Sign out";
+    $("tvCode").hidden = mode !== "code";
+    $("newCodeBtn").hidden = true;
     $("settingsBtn").hidden = true;
     const t = { signin: ["Sign in to Channel Box", "Sign in with your Google account. New accounts need to be approved before they can watch."],
                 waiting: ["Waiting for approval", "Your request has been sent. This page opens by itself as soon as you're approved."],
                 denied: ["Not approved", "This account hasn't been approved to use Channel Box."],
+                code: ["Link this TV", "On your phone, open Channel Box, go to Parent settings, then TVs, and enter this code."],
                 error: ["Something went wrong", extra || "Couldn't reach the sign-in service. Check the connection and reload the page."] }[mode];
     $("authTitle").textContent = t[0]; $("authText").textContent = t[1];
     show("authView");
@@ -912,8 +930,98 @@ details summary { cursor: pointer; font-weight: 600; }
       $("authMsg").textContent = e && e.code === "auth/unauthorized-domain" ? "This site's address isn't on Firebase's list of allowed domains yet." : "Sign-in didn't work. Try again.";
     }
   }
+  // ---------- TVs ----------
+  // A TV can't reliably do Google sign-in, so it signs in anonymously and shows a short code.
+  // A signed-in parent enters the code, which lets that TV read (never change) their settings.
+  const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const CODE_LIFE = 10 * 60 * 1000;
+  let tvUnsubs = [], codeTimer = null, tvListUnsub = null;
+
+  function stopTv() {
+    tvUnsubs.forEach((u) => u()); tvUnsubs = [];
+    clearTimeout(codeTimer);
+    if (tvListUnsub) { tvListUnsub(); tvListUnsub = null; }
+  }
+  function forgetSettings() {
+    for (const k of SYNCED) { try { localStorage.removeItem(k); } catch {} }
+    channels = EXAMPLES.slice(); ccOn = false; rate = 1; renderSettings();
+  }
+
+  async function newCode(user) {
+    clearTimeout(codeTimer);
+    authScreen("code"); $("tvCode").textContent = "……"; $("authMsg").textContent = "";
+    const code = Array.from(crypto.getRandomValues(new Uint32Array(6)), (n) => CODE_CHARS[n % CODE_CHARS.length]).join("");
+    try {
+      await fbDb.collection("pairs").doc(code).set({ tv: user.uid, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    } catch { $("tvCode").hidden = true; $("newCodeBtn").hidden = false; $("authMsg").textContent = "Couldn't make a code. Check the connection and try again."; return; }
+    $("tvCode").textContent = code;
+    codeTimer = setTimeout(() => { $("tvCode").hidden = true; $("newCodeBtn").hidden = false; $("authMsg").textContent = "That code has expired."; }, CODE_LIFE);
+  }
+
+  function startTv(user) {
+    $("settingsBtn").hidden = true;
+    $("newCodeBtn").onclick = () => newCode(user);
+    let owner = null, settingsUnsub = null;
+    const drop = () => { if (settingsUnsub) settingsUnsub(); settingsUnsub = null; };
+    tvUnsubs.push(drop);
+    tvUnsubs.push(fbDb.collection("tvs").doc(user.uid).onSnapshot((d) => {
+      if (!d.exists) {
+        // Never linked, or a parent has just unlinked this TV.
+        if (owner) { owner = null; drop(); try { if (player) player.stopVideo(); } catch {} forgetSettings(); }
+        newCode(user); return;
+      }
+      if (d.data().owner === owner) return;
+      owner = d.data().owner; drop(); clearTimeout(codeTimer);
+      let shown = false;
+      settingsUnsub = fbDb.collection("settings").doc(owner).onSnapshot((snap) => {
+        if (snap.exists) applyRemote(snap.data());
+        renderHome();
+        if (!shown) { shown = true; show("home"); }
+      }, () => authScreen("denied"));
+    }, () => authScreen("error")));
+  }
+
+  function watchTvs() {
+    $("tvPanel").hidden = false;
+    if (tvListUnsub) return;
+    tvListUnsub = fbDb.collection("tvs").where("owner", "==", fbUser.uid).onSnapshot((qs) => {
+      const ul = $("tvList"); ul.replaceChildren();
+      qs.docs.forEach((d, i) => {
+        const li = document.createElement("li");
+        const meta = document.createElement("div"); meta.className = "meta"; meta.textContent = `TV ${i + 1} (code ${d.data().code})`;
+        const b = document.createElement("button"); b.type = "button"; b.className = "danger"; b.textContent = "Unlink";
+        b.onclick = () => d.ref.delete().catch(() => { $("tvMsg").textContent = "Couldn't unlink. Try again."; });
+        li.append(meta, b); ul.append(li);
+      });
+    }, () => {});
+  }
+
+  $("tvForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = $("tvMsg"), code = $("tvInput").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    msg.className = "msg err";
+    if (code.length !== 6) { msg.textContent = "Enter the 6 characters shown on the TV."; return; }
+    msg.textContent = "";
+    try {
+      const ref = fbDb.collection("pairs").doc(code);
+      const pair = await ref.get();
+      if (!pair.exists) { msg.textContent = "No TV is showing that code. Check it and try again."; return; }
+      await fbDb.collection("tvs").doc(pair.data().tv).set({ owner: fbUser.uid, code, linkedAt: firebase.firestore.FieldValue.serverTimestamp() });
+      ref.delete().catch(() => {});
+      $("tvInput").value = ""; msg.className = "msg"; msg.textContent = "TV linked.";
+    } catch { msg.textContent = "Couldn't link that TV. The code may have expired, so get a new one on the TV."; }
+  };
+
+  $("codeBtn").onclick = async () => {
+    $("authMsg").textContent = ""; $("codeBtn").disabled = true;
+    try { await firebase.auth().signInAnonymously(); }
+    catch { $("authMsg").textContent = "Couldn't get a code. Check the connection and try again."; }
+    $("codeBtn").disabled = false;
+  };
+
   async function signOut() {
     clearTimeout(syncTimer);
+    stopTv();
     if (peopleUnsub) peopleUnsub(); if (meUnsub) meUnsub();
     peopleUnsub = meUnsub = null;
     for (const k of SYNCED) { try { localStorage.removeItem(k); } catch {} }
@@ -925,6 +1033,7 @@ details summary { cursor: pointer; font-weight: 600; }
   $("signOutBtn").onclick = signOut;
 
   async function enterApp() {
+    watchTvs();
     // Load this account's saved settings, or save this device's current ones as its first copy.
     const ref = fbDb.collection("settings").doc(fbUser.uid);
     const snap = await ref.get();
@@ -975,7 +1084,9 @@ details summary { cursor: pointer; font-weight: 600; }
   }
 
   async function onUser(user) {
-    fbUser = user; isAdmin = false;
+    stopTv();
+    $("tvPanel").hidden = true;
+    fbUser = user && !user.isAnonymous ? user : null; isAdmin = false;
     if (meUnsub) { meUnsub(); meUnsub = null; }
     if (peopleUnsub) { peopleUnsub(); peopleUnsub = null; }
     if (!user) {
@@ -985,6 +1096,7 @@ details summary { cursor: pointer; font-weight: 600; }
       channels = EXAMPLES.slice(); ccOn = false; rate = 1; renderSettings();
       authScreen("signin"); return;
     }
+    if (user.isAnonymous) { startTv(user); return; }
     try {
       const meRef = fbDb.collection("users").doc(user.uid);
       let me = await meRef.get();
